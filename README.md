@@ -40,19 +40,23 @@ The port is published on loopback only (`127.0.0.1:${FINANCES_PORT:-3700}`) — 
 
 **Where the data lives:** `$FINANCES_DATA_DIR/finances.db` (plus WAL files) on the host. Migrations are applied automatically on startup (see `db.rs` and the idempotent `schema_migrations` table), so upgrading is just `docker compose up -d` (with `pull_policy: always` it fetches the newest image by itself). To migrate data from the old desktop build, simply copy `~/Library/Application Support/net.vvpreo.finances/finances.db` into `$FINANCES_DATA_DIR/`.
 
-## Desktop app (macOS)
+## Desktop app (macOS, Windows)
 
-The same server and frontend also ship as a standalone macOS app (Apple Silicon), built by [.github/workflows/desktop-macos.yml](.github/workflows/desktop-macos.yml). It is a thin Tauri shell ([desktop/](desktop/)) that runs the axum server in-process on `127.0.0.1:47390` and shows it in a native window — no Docker, no browser. The DEV stand and development stay on the DevBox as before.
+The same server and frontend also ship as a standalone desktop app for macOS (Apple Silicon) and Windows (x64), built by [.github/workflows/desktop.yml](.github/workflows/desktop.yml). It is a thin Tauri shell ([desktop/](desktop/)) that runs the axum server in-process on `127.0.0.1:47390` and shows it in a native window — no Docker, no browser. The DEV stand and development stay on the DevBox as before.
 
-**Install:** download the DMG from GitHub Releases — the [`desktop-dev`](https://github.com/vvpreo/a2b-accounting/releases/tag/desktop-dev) prerelease (dev channel) or the latest `vX.Y.Z` release (stable) — and drag the app to Applications. The build is ad-hoc signed (no Apple Developer ID), so macOS blocks the first launch of a downloaded copy; clear the quarantine flag once:
+**Install** from GitHub Releases — the [`desktop-dev`](https://github.com/vvpreo/a2b-accounting/releases/tag/desktop-dev) prerelease (dev channel) or the latest `vX.Y.Z` release (stable):
 
-```bash
-xattr -dr com.apple.quarantine "/Applications/A2B Accounting.app"
-```
+- **macOS** — the `…-arm64.dmg`; drag the app to Applications. The build is ad-hoc signed (no Apple Developer ID), so macOS blocks the first launch of a downloaded copy; clear the quarantine flag once:
 
-Later updates install from inside the app and need no such step.
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/A2B Accounting.app"
+  ```
 
-**Updates.** App menu → *Check for Updates…* and *Update Channel ▸ Stable / Development (dev)*; the app also checks quietly shortly after launch and every 6 hours, and asks before installing. Channels:
+- **Windows** — the `…-x64-setup.exe`; it installs for the current user, without administrator rights. The installer has no code-signing certificate, so SmartScreen warns about an unknown publisher on the first run: *More info → Run anyway*. On Windows 10 without the WebView2 runtime the installer downloads it.
+
+Later updates install from inside the app and need no such step (on Windows the update runs the new installer in passive mode — a progress window, no questions).
+
+**Updates.** App menu (macOS) or the *Updates* menu of the window (Windows) → *Check for Updates…* and *Update Channel ▸ Stable / Development (dev)*; the app also checks quietly shortly after launch and every 6 hours, and asks before installing. Channels:
 
 | Channel | Built on | Version | Release |
 |---|---|---|---|
@@ -61,13 +65,13 @@ Later updates install from inside the app and need no such step.
 
 Only newer versions are offered, so switching channels never installs an older app over a DB that a newer one has already migrated (a dev user switching to stable waits for the next stable tag above their version). To cut a stable release: `git tag v0.2.0 && git push origin v0.2.0`.
 
-**Data** lives in `~/Library/Application Support/net.vvpreo.a2b-accounting/` (`finances.db`, documents, `desktop-settings.json` with the chosen channel). Before a new version first opens the DB (migrations run on start), the shell copies it to `finances.db.pre-update-<old version>-<unix time>` next to it; the last 10 copies are kept. To move data from the Docker setup: *Settings → Backup* in the Docker app, then *Restore* in the desktop app.
+**Data** lives in `~/Library/Application Support/net.vvpreo.a2b-accounting/` on macOS and `%APPDATA%\net.vvpreo.a2b-accounting\` on Windows (`finances.db`, documents, `desktop-settings.json` with the chosen channel). Before a new version first opens the DB (migrations run on start), the shell copies it to `finances.db.pre-update-<old version>-<unix time>` next to it; the last 10 copies are kept. To move data from the Docker setup: *Settings → Backup* in the Docker app, then *Restore* in the desktop app.
 
 **Notes:**
 - The server is reachable only with a per-launch token: the window opens `/?access_token=…`, which is exchanged for an HttpOnly cookie; other local programs and web pages get `403` (`FINANCES_ACCESS_TOKEN`, desktop mode only).
-- Zoom works like in Chrome: ⌘+ / ⌘=, ⌘− / ⌘⇧− and the keypad scale the whole app, ⌘0 returns to 100%, same steps from 25% to 500%, same *View* menu items (native webview zoom; the level is kept in `desktop-zoom` in the data dir). In a browser these keys are the browser's own zoom.
-- An app started from the Dock does not see shell environment variables, so `env:VAR` API-key references do not resolve — store the key itself in the AI settings.
-- The updater signing key is kept outside the repo (`~/.tauri/a2b-accounting-updater.key` + its password); CI reads it from the `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Losing it means installed apps can no longer verify updates and must be reinstalled from a DMG once.
+- Zoom works like in Chrome: ⌘+ / ⌘=, ⌘− / ⌘⇧− and the keypad scale the whole app, ⌘0 returns to 100% (Ctrl instead of ⌘ on Windows), same steps from 25% to 500%, same *View* menu items (native webview zoom; the level is kept in `desktop-zoom` in the data dir). In a browser these keys are the browser's own zoom.
+- On macOS an app started from the Dock does not see shell environment variables, so `env:VAR` API-key references do not resolve — store the key itself in the AI settings.
+- The updater signing key is kept outside the repo (`~/.tauri/a2b-accounting-updater.key` + its password); CI reads it from the `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Losing it means installed apps can no longer verify updates and must be reinstalled from a DMG / installer once.
 - Local compile check of the shell on Linux (no Mac needed, no host packages): build a throwaway image `FROM rust:1-trixie` with `libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev librsvg2-dev`, generate icons (`npx @tauri-apps/cli@2 icon public/favicon.svg -o desktop/icons`), create an empty `ocr-models/` if missing, and run `cargo build` in `desktop/` inside it.
 
 ## Quick Start (development)
@@ -305,7 +309,7 @@ a2b-accounting/
 │       ├── cash_regular.rs           the "Regular payments" wizard's write: confirmed entries with their category shares in one SQL transaction, balance recomputed once
 │       ├── recognition_queue.rs      background recognition queue: OCR right after upload, link a batch once it is fully recognised, status via the `recognition-status` event
 │       └── backup.rs                 backup_zip_bytes / restore_from_zip_bytes / data_dir_info + tests
-├── desktop/                          macOS app: Tauri shell running server/ in-process (see "Desktop app")
+├── desktop/                          macOS/Windows app: Tauri shell running server/ in-process (see "Desktop app")
 │   ├── src/main.rs                   paths/env for the server, access token, pre-update DB copy, window
 │   ├── src/updater.rs                update channels (stable/dev), app-menu items, check & install
 │   └── tauri.conf.json               bundle (resources: dist/, OCR models + dicts), updater public key

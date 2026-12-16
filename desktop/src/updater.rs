@@ -1,10 +1,12 @@
 //! Self-update from GitHub Releases, in two channels:
 //! - **stable** — the newest `vX.Y.Z` release (GitHub's "latest release");
 //! - **dev** — the rolling `desktop-dev` prerelease, rebuilt on every push to
-//!   `main` (see .github/workflows/desktop-macos.yml).
+//!   `main` (see .github/workflows/desktop.yml).
 //!
-//! Each release carries a `latest.json` manifest and an archive signed with
-//! the key whose public half is in tauri.conf.json. An update is offered only
+//! Each release carries a `latest.json` manifest with an entry per platform
+//! (macOS: a signed `.app.tar.gz`; Windows: the signed NSIS installer, run
+//! by the plugin in passive mode), signed with the key whose public half is
+//! in tauri.conf.json. An update is offered only
 //! when its version is newer: dev builds are versioned `X.Y.(Z+1)-dev.N`
 //! after stable `X.Y.Z`, so switching channels never installs an older app
 //! over a DB that a newer one has already migrated.
@@ -209,6 +211,12 @@ async fn check(app: &AppHandle, manual: bool) -> Result<(), String> {
         Ok(update) => update,
         // No stable release published yet, or the dev one is being replaced.
         Err(tauri_plugin_updater::Error::ReleaseNotFound) => None,
+        // The newer build has no artifact for this platform: CI publishes
+        // the platforms that built and leaves a failed one out.
+        Err(
+            tauri_plugin_updater::Error::TargetNotFound(_)
+            | tauri_plugin_updater::Error::TargetsNotFound(_),
+        ) => None,
         Err(e) => return Err(e.to_string()),
     };
     let Some(update) = update else {
