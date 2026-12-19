@@ -4,3 +4,5 @@
 # Generated from the stand-badged public/favicon.svg by `tauri icon` (see README)
 /icons/
 permissions/
+# DirectML.dll for the Windows bundle, fetched in CI (.github/workflows/desktop.yml)
+/redist/

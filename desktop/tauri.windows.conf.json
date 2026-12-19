@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "redist/DirectML.dll": "DirectML.dll"
+    }
+  }
+}
