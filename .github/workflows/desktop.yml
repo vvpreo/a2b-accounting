@@ -162,8 +162,10 @@ jobs:
           rel="target/${{ matrix.target }}/release"
           mkdir -p "$rel/examples" "$rel/deps" "$rel/build/examples" "$rel/build/deps"
           cargo build --release --target ${{ matrix.target }} -p ort-sys
-          dll="$( { find -L "$rel" -maxdepth 2 -iname DirectML.dll; \
-                    find "$(cygpath -u "$LOCALAPPDATA")" -path '*ort*' -iname DirectML.dll 2>/dev/null; } | head -1 )"
+          # -print -quit, not `| head -1`: with pipefail, head closing the
+          # pipe early kills find with SIGPIPE and fails the step (exit 141).
+          dll="$(find -L "$rel" -maxdepth 2 -iname DirectML.dll -print -quit 2>/dev/null || true)"
+          [ -n "$dll" ] || dll="$(find "$(cygpath -u "$LOCALAPPDATA")" -path '*ort*' -iname DirectML.dll -print -quit 2>/dev/null || true)"
           if [ -z "$dll" ]; then
             echo "DirectML.dll not found after building ort-sys" >&2
             exit 1
@@ -178,10 +180,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           A2B_CHANNEL: ${{ needs.version.outputs.channel }}
+        # hdiutil on the macOS runners sporadically fails to create the DMG
+        # ("Resource busy"); a retry reuses the compiled target and usually
+        # passes, so the build is attempted up to three times.
         run: |
-          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} \
-            --bundles ${{ matrix.bundles }} \
-            --config "{\"version\": \"$VERSION\"}"
+          for attempt in 1 2 3; do
+            npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} \
+              --bundles ${{ matrix.bundles }} \
+              --config "{\"version\": \"$VERSION\"}" && exit 0
+            echo "::warning::Build attempt $attempt failed"
+            sleep 20
+          done
+          exit 1
 
       # Installer under a fixed name for people (dev) or a versioned one
       # (stable), the updater artifact under a versioned name (a client
